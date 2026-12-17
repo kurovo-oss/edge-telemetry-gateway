@@ -59,11 +59,22 @@ bool msg_queue_try_push(msg_queue_t *q, const gateway_msg_t *msg);
  */
 bool msg_queue_push(msg_queue_t *q, const gateway_msg_t *msg);
 
+typedef enum {
+    MSG_POP_OK = 0,
+    MSG_POP_TIMEOUT,
+    MSG_POP_CLOSED
+} msg_pop_status_t;
+
 /**
  * Blocking pop. Drains remaining items even after close; returns false only
  * when closed and empty.
  */
 bool msg_queue_pop(msg_queue_t *q, gateway_msg_t *out);
+
+/**
+ * Blocking pop with timeout (milliseconds). Drains remaining items even after close.
+ */
+msg_pop_status_t msg_queue_pop_timeout(msg_queue_t *q, gateway_msg_t *out, uint32_t timeout_ms);
 
 uint64_t msg_queue_dropped(msg_queue_t *q);
 

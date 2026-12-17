@@ -13,6 +13,7 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -60,6 +61,71 @@ static bool epoll_add_fd(int epfd, int fd) {
     ev.events = EPOLLIN;
     ev.data.fd = fd;
     return epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev) == 0;
+}
+
+static bool baud_to_speed(uint32_t baud, speed_t *out) {
+    switch (baud) {
+        case 9600U:   *out = B9600;   return true;
+        case 19200U:  *out = B19200;  return true;
+        case 38400U:  *out = B38400;  return true;
+        case 57600U:  *out = B57600;  return true;
+        case 115200U: *out = B115200; return true;
+        case 230400U: *out = B230400; return true;
+#ifdef B460800
+        case 460800U: *out = B460800; return true;
+#endif
+#ifdef B921600
+        case 921600U: *out = B921600; return true;
+#endif
+        default:
+            return false;
+    }
+}
+
+static int open_serial_port(const char *dev, uint32_t baud) {
+    speed_t speed = B115200;
+    if (!baud_to_speed(baud, &speed)) {
+        fprintf(stderr, "[transport] unsupported serial baud rate: %u\n", (unsigned int)baud);
+        return -1;
+    }
+
+    int fd = open(dev, O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0) {
+        perror("[transport] open serial");
+        return -1;
+    }
+
+    struct termios tio;
+    if (tcgetattr(fd, &tio) != 0) {
+        perror("[transport] tcgetattr");
+        close(fd);
+        return -1;
+    }
+
+    /* Strict POSIX raw 8N1 mode: preserve binary bytes (0x03/0x0D/0x11/0x13), no echo */
+    tio.c_iflag &= (tcflag_t)~(IGNBRK | BRKINT | PARMRK | ISTRIP |
+                               INLCR | IGNCR | ICRNL | IXON | IXOFF | IXANY);
+    tio.c_oflag &= (tcflag_t)~OPOST;
+    tio.c_lflag &= (tcflag_t)~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+    tio.c_cflag &= (tcflag_t)~(CSIZE | PARENB | CSTOPB);
+#ifdef CRTSCTS
+    tio.c_cflag &= (tcflag_t)~CRTSCTS;
+#endif
+    tio.c_cflag |= (tcflag_t)(CS8 | CREAD | CLOCAL);
+    tio.c_cc[VMIN] = 0U;
+    tio.c_cc[VTIME] = 0U;
+
+    (void)cfsetispeed(&tio, speed);
+    (void)cfsetospeed(&tio, speed);
+    (void)tcflush(fd, TCIOFLUSH);
+
+    if (tcsetattr(fd, TCSANOW, &tio) != 0) {
+        perror("[transport] tcsetattr");
+        close(fd);
+        return -1;
+    }
+
+    return fd;
 }
 
 static int create_tcp_listener(uint16_t port) {
@@ -218,6 +284,14 @@ static void close_conn_by_fd(transport_t *tr, int fd) {
 static void handle_client_readable(transport_t *tr, int fd) {
     uint8_t buf[TRANSPORT_RX_BUF_SIZE];
     bool need_close = false;
+    bool is_serial = false;
+
+    pthread_mutex_lock(&tr->lock);
+    transport_conn_t *init_c = find_conn_by_fd_locked(tr, fd);
+    if (init_c != NULL) {
+        is_serial = init_c->is_serial;
+    }
+    pthread_mutex_unlock(&tr->lock);
 
     for (;;) {
         ssize_t n = read(fd, buf, sizeof(buf));
@@ -230,7 +304,10 @@ static void handle_client_readable(transport_t *tr, int fd) {
             }
             pthread_mutex_unlock(&tr->lock);
         } else if (n == 0) {
-            need_close = true;
+            /* On TTY/serial with VMIN=0, VTIME=0, read()==0 means no more bytes now (not EOF). */
+            if (!is_serial) {
+                need_close = true;
+            }
             break;
         } else {
             if (errno == EINTR) {
@@ -346,6 +423,22 @@ transport_t *transport_start(const transport_config_t *cfg, msg_queue_t *queue) 
         }
     }
 
+    if ((cfg->serial_dev != NULL) && (cfg->serial_dev[0] != '\0')) {
+        uint32_t baud = (cfg->serial_baud > 0U) ? cfg->serial_baud : 115200U;
+        int sfd = open_serial_port(cfg->serial_dev, baud);
+        if (sfd < 0) {
+            goto fail;
+        }
+        transport_conn_t *sc = alloc_conn_locked(tr, sfd, true, "serial");
+        if ((sc == NULL) || !epoll_add_fd(tr->epfd, sfd)) {
+            if (sc != NULL) {
+                sc->in_use = false;
+            }
+            close(sfd);
+            goto fail;
+        }
+    }
+
     tr->running = true;
     if (pthread_create(&tr->io_tid, NULL, io_thread_entry, tr) != 0) {
         tr->running = false;
@@ -355,6 +448,12 @@ transport_t *transport_start(const transport_config_t *cfg, msg_queue_t *queue) 
     return tr;
 
 fail:
+    for (size_t i = 0U; i < TRANSPORT_MAX_CONNS; ++i) {
+        if (tr->conns[i].in_use && (tr->conns[i].fd >= 0)) {
+            close(tr->conns[i].fd);
+            tr->conns[i].in_use = false;
+        }
+    }
     if (tr->listen_fd >= 0) {
         close(tr->listen_fd);
     }

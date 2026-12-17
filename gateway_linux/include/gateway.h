@@ -19,6 +19,7 @@ typedef struct {
     const char *serial_dev;
     uint32_t serial_baud;
     size_t queue_capacity;
+    uint32_t heartbeat_timeout_s;  /* 0 = default 10s */
 } gateway_config_t;
 
 typedef struct {

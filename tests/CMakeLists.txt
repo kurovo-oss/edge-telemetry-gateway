@@ -41,3 +41,14 @@ target_link_libraries(test_msg_queue PRIVATE
 )
 
 add_test(NAME test_msg_queue COMMAND test_msg_queue)
+
+add_executable(test_gateway_serial
+    test_gateway_serial.c
+)
+
+target_link_libraries(test_gateway_serial PRIVATE
+    edgelink_gateway_core
+    edgelink_warnings
+)
+
+add_test(NAME test_gateway_serial COMMAND test_gateway_serial)

@@ -14,8 +14,9 @@
 #include "proto.h"
 #include "transport.h"
 
-#define GATEWAY_MAX_CACHED_DEVS 128U
-#define GATEWAY_DEFAULT_QUEUE   256U
+#define GATEWAY_MAX_CACHED_DEVS     128U
+#define GATEWAY_DEFAULT_QUEUE       256U
+#define GATEWAY_DEFAULT_HB_TIMEOUT  10U
 
 typedef struct {
     bool in_use;
@@ -27,6 +28,7 @@ struct gateway_ctx {
     msg_queue_t queue;
     transport_t *transport;
     pthread_t worker_tid;
+    uint32_t heartbeat_timeout_s;
 
     pthread_mutex_t state_lock;
     gateway_stats_t stats;
@@ -169,15 +171,52 @@ static void handle_disconnect_msg(gateway_t *gw, const gateway_msg_t *msg) {
     fflush(stdout);
 }
 
+static void check_heartbeat_timeouts(gateway_t *gw) {
+    int64_t now = (int64_t)time(NULL);
+    uint16_t timed_out_ids[GATEWAY_MAX_CACHED_DEVS];
+    size_t timed_out_cnt = 0U;
+
+    pthread_mutex_lock(&gw->state_lock);
+    for (size_t i = 0U; i < GATEWAY_MAX_CACHED_DEVS; ++i) {
+        if (gw->cache[i].in_use && gw->cache[i].info.online) {
+            int64_t elapsed = now - gw->cache[i].info.last_seen_ts;
+            if (elapsed >= (int64_t)gw->heartbeat_timeout_s) {
+                gw->cache[i].info.online = false;
+                timed_out_ids[timed_out_cnt++] = gw->cache[i].info.dev_id;
+            }
+        }
+    }
+    pthread_mutex_unlock(&gw->state_lock);
+
+    for (size_t i = 0U; i < timed_out_cnt; ++i) {
+        (void)storage_set_device_online(gw->storage, timed_out_ids[i], false);
+        printf("[gateway] device %u heartbeat timeout (>=%us), marked OFFLINE\n",
+               (unsigned int)timed_out_ids[i], (unsigned int)gw->heartbeat_timeout_s);
+        fflush(stdout);
+    }
+}
+
 static void *worker_thread_entry(void *arg) {
     gateway_t *gw = (gateway_t *)arg;
     gateway_msg_t msg;
+    int64_t last_scan_ts = (int64_t)time(NULL);
 
-    while (msg_queue_pop(&gw->queue, &msg)) {
-        if (msg.type == GW_MSG_FRAME) {
-            handle_frame_msg(gw, &msg);
-        } else if (msg.type == GW_MSG_DISCONNECT) {
-            handle_disconnect_msg(gw, &msg);
+    for (;;) {
+        msg_pop_status_t st = msg_queue_pop_timeout(&gw->queue, &msg, 1000U);
+        if (st == MSG_POP_OK) {
+            if (msg.type == GW_MSG_FRAME) {
+                handle_frame_msg(gw, &msg);
+            } else if (msg.type == GW_MSG_DISCONNECT) {
+                handle_disconnect_msg(gw, &msg);
+            }
+        } else if (st == MSG_POP_CLOSED) {
+            break;
+        }
+
+        int64_t now = (int64_t)time(NULL);
+        if (now > last_scan_ts) {
+            last_scan_ts = now;
+            check_heartbeat_timeouts(gw);
         }
     }
     return NULL;
@@ -194,6 +233,9 @@ gateway_t *gateway_start(const gateway_config_t *cfg) {
     if (gw == NULL) {
         return NULL;
     }
+    gw->heartbeat_timeout_s = (cfg->heartbeat_timeout_s > 0U)
+                                  ? cfg->heartbeat_timeout_s
+                                  : GATEWAY_DEFAULT_HB_TIMEOUT;
 
     if (pthread_mutex_init(&gw->state_lock, NULL) != 0) {
         free(gw);

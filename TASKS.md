@@ -44,7 +44,7 @@
   - 支持命令：`help`、`list`、`history <dev_id> [n]`、`led <dev_id> <0|1|2>`、`set-interval <dev_id> <ms>`、`stats`、`quit`。
   - 验收：CLI 下发控制指令，`mock_device` 收到后回复 ACK，非法参数/空输入/离线设备给出友好中文提示且不崩溃。
 
-- [ ] **T2.4 接入 Linux 真实串口（`termios`）与心跳超时离线检测**
+- [x] **T2.4 接入 Linux 真实串口（`termios`）与心跳超时离线检测**
   - 统一串口 fd 与 TCP fd 接入同一个 `epoll` 循环（115200 8N1 原始模式）。
   - 增加心跳超时扫描（10 秒未收到包标记 `OFFLINE`）及 `SIGINT/SIGTERM` 优雅退出。
   - 验收：串口断拔/模拟节点退出后状态正确切换为 `OFFLINE`，`Ctrl+C` 干净释放资源。
