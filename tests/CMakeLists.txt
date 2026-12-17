@@ -52,3 +52,20 @@ target_link_libraries(test_gateway_serial PRIVATE
 )
 
 add_test(NAME test_gateway_serial COMMAND test_gateway_serial)
+
+add_executable(test_stm32_app
+    test_stm32_app.c
+    ${CMAKE_SOURCE_DIR}/firmware_stm32/app/app_node.c
+)
+
+target_include_directories(test_stm32_app PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware_stm32/bsp
+    ${CMAKE_SOURCE_DIR}/firmware_stm32/app
+)
+
+target_link_libraries(test_stm32_app PRIVATE
+    edgelink_common
+    edgelink_warnings
+)
+
+add_test(NAME test_stm32_app COMMAND test_stm32_app)

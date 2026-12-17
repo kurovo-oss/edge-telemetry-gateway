@@ -53,6 +53,8 @@
 
 ## 阶段 3：STM32F103ZET6 精英板固件（`firmware_stm32/`）
 
+> 当前状态：`bsp/`、`app/`、`CUBEMX_KEIL_GUIDE.md` 与 PC 端 `test_stm32_app` 单测已全部完成并通过，待你在本机按指南用 CubeMX + Keil 烧录实机验证后勾选以下 3 项。
+
 - [ ] **T3.1 STM32 最小可运行骨架（CubeMX + Keil MDK）**
   - 配置 72MHz 主频、USART1（115200 8N1）、LED0(`PB5`)/LED1(`PE5`)/BEEP(`PB8`)/KEY0(`PE4`)、SysTick 1ms 时基。
   - 验收：Keil 0 Error / 0 Warning 编译烧录，LED0 规律闪烁，串口助手看到启动信息。

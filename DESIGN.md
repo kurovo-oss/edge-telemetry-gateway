@@ -138,7 +138,8 @@ edge-telemetry-gateway/
 │   ├── test_proto.c
 │   ├── test_storage.c
 │   ├── test_msg_queue.c
-│   └── test_gateway_serial.c
+│   ├── test_gateway_serial.c
+│   └── test_stm32_app.c
 ├── tools/                       # 纯 C 虚拟模拟终端（支持多节点 TCP 联调/压测）
 │   ├── CMakeLists.txt
 │   └── mock_device.c
@@ -158,7 +159,11 @@ edge-telemetry-gateway/
 │       ├── cli.c
 │       └── main.c
 └── firmware_stm32/              # STM32F103ZET6 工程（CubeMX + Keil MDK）
-    ├── Core/                    # CubeMX 生成的 HAL 初始化代码
-    ├── bsp/                     # 薄硬件封装层（附标准库对照注释）
-    └── app/                     # 纯 C 业务层（与底层解耦，V2 平滑迁 FreeRTOS）
+    ├── CUBEMX_KEIL_GUIDE.md     # 5 分钟 CubeMX 生成与 Keil 接入指南
+    ├── bsp/
+    │   ├── bsp_board.h          # 平台无关硬件操作接口（ops 函数指针表）
+    │   └── bsp_stm32f1_hal.c    # 正点原子精英板 HAL 实现（附标准库对照注释）
+    └── app/
+        ├── app_node.h           # 节点业务状态机头文件
+        └── app_node.c           # 纯 C 业务层（STM32 与 PC 单测原样共用）
 ```
