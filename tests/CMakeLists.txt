@@ -30,3 +30,14 @@ target_link_libraries(test_storage PRIVATE
 )
 
 add_test(NAME test_storage COMMAND test_storage)
+
+add_executable(test_msg_queue
+    test_msg_queue.c
+)
+
+target_link_libraries(test_msg_queue PRIVATE
+    edgelink_gateway_core
+    edgelink_warnings
+)
+
+add_test(NAME test_msg_queue COMMAND test_msg_queue)

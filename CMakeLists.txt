@@ -38,4 +38,5 @@ target_link_libraries(edgelink_common PRIVATE
 enable_testing()
 
 add_subdirectory(gateway_linux)
+add_subdirectory(tools)
 add_subdirectory(tests)

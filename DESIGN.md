@@ -136,8 +136,10 @@ edge-telemetry-gateway/
 │   ├── CMakeLists.txt
 │   ├── test_ring_buffer.c
 │   ├── test_proto.c
-│   └── test_storage.c
+│   ├── test_storage.c
+│   └── test_msg_queue.c
 ├── tools/                       # 纯 C 虚拟模拟终端（支持多节点 TCP 联调/压测）
+│   ├── CMakeLists.txt
 │   └── mock_device.c
 ├── gateway_linux/               # Linux 纯 C 边缘网关（CMake）
 │   ├── CMakeLists.txt
@@ -150,6 +152,7 @@ edge-telemetry-gateway/
 │       ├── msg_queue.c
 │       ├── storage.c
 │       ├── transport.c
+│       ├── gateway.c
 │       ├── cli.c
 │       └── main.c
 └── firmware_stm32/              # STM32F103ZET6 工程（CubeMX + Keil MDK）

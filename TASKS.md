@@ -35,7 +35,7 @@
   - 自动建目录、建 `devices` 和 `telemetry` 表、开启 WAL 模式，实现设备状态 upsert、遥测插入、历史记录查询。
   - 验收：写入测试数据 → 退出重启进程 → 查询历史记录仍在（防假数据）。
 
-- [ ] **T2.2 实现 `epoll` TCP 接入 + 线程安全队列 + `worker_thread` + `mock_device`**
+- [x] **T2.2 实现 `epoll` TCP 接入 + 线程安全队列 + `worker_thread` + `mock_device`**
   - 实现基于互斥锁 + 条件变量的环形消息队列（`msg_queue`）。
   - `io_thread` 用 `epoll` 接收模拟设备连接并解析协议帧；`worker_thread` 消费入库。
   - 验收：运行 `mock_device` 连入网关，实时在数据库看到心跳与遥测记录，断开连接无报错泄漏。

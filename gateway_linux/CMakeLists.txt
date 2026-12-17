@@ -3,6 +3,9 @@ find_package(SQLite3 REQUIRED)
 
 add_library(edgelink_gateway_core STATIC
     src/storage.c
+    src/msg_queue.c
+    src/transport.c
+    src/gateway.c
 )
 
 target_include_directories(edgelink_gateway_core PUBLIC
