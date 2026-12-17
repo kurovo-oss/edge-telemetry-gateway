@@ -24,6 +24,8 @@ endif()
 # Cross-platform pure-C common library (shared by STM32 & Linux)
 add_library(edgelink_common STATIC
     common/src/ring_buffer.c
+    common/src/crc16.c
+    common/src/proto.c
 )
 target_include_directories(edgelink_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/common/include
