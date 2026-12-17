@@ -11,6 +11,7 @@ add_library(edgelink_warnings INTERFACE)
 target_compile_options(edgelink_warnings INTERFACE
     -Wall
     -Wextra
+    -Werror
     -Wpedantic
     -Wshadow
     -Wconversion

@@ -23,7 +23,7 @@
   - 实现小端显式序列化、CRC16-CCITT 校验、5 类 V1 命令字负载编解码、流式 FSM 解析器。
   - 验收：编码后喂入状态机，完整还原原始命令与负载。
 
-- [ ] **T1.3 协议库“找茬”边界与内存安全验收（`tests/test_proto.c`）**
+- [x] **T1.3 协议库“找茬”边界与内存安全验收（`tests/test_proto.c`）**
   - 覆盖测试：多帧粘包、逐字节拆包、帧前随机噪声、`0xAA 0xAA 0x55` 假帧头、CRC 篡改 1 bit、非法超长帧 `LEN > 256`。
   - 验收：开启 `-Wall -Wextra -Werror -fsanitize=address,undefined` 编译运行全部 PASS。
 

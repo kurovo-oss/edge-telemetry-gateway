@@ -192,6 +192,12 @@ bool proto_parser_feed_byte(proto_parser_t *parser, uint8_t byte, proto_frame_t 
             return false;
 
         case PROTO_STATE_READ_HEADER:
+            if ((parser->idx == 0U) && (byte != PROTO_VERSION_V1)) {
+                parser->stats.ver_errors++;
+                parser->state = (byte == PROTO_SOF0) ? PROTO_STATE_WAIT_SOF1 : PROTO_STATE_WAIT_SOF0;
+                return false;
+            }
+
             parser->hdr_buf[parser->idx++] = byte;
             if (parser->idx < PROTO_HEADER_LEN) {
                 return false;
@@ -204,11 +210,6 @@ bool proto_parser_feed_byte(proto_parser_t *parser, uint8_t byte, proto_frame_t 
                 uint8_t cmd = parser->hdr_buf[4];
                 uint16_t payload_len = get_le16(&parser->hdr_buf[5]);
 
-                if (ver != PROTO_VERSION_V1) {
-                    parser->stats.ver_errors++;
-                    proto_parser_reset_state(parser);
-                    return false;
-                }
                 if (payload_len > PROTO_MAX_PAYLOAD) {
                     parser->stats.len_errors++;
                     proto_parser_reset_state(parser);
