@@ -135,7 +135,8 @@ edge-telemetry-gateway/
 ├── tests/                       # PC 端纯 C 自动化单元测试
 │   ├── CMakeLists.txt
 │   ├── test_ring_buffer.c
-│   └── test_proto.c
+│   ├── test_proto.c
+│   └── test_storage.c
 ├── tools/                       # 纯 C 虚拟模拟终端（支持多节点 TCP 联调/压测）
 │   └── mock_device.c
 ├── gateway_linux/               # Linux 纯 C 边缘网关（CMake）

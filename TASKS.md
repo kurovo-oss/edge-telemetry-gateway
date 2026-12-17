@@ -31,7 +31,7 @@
 
 ## 阶段 2：Linux 纯 C 边缘网关（`gateway_linux/`）
 
-- [ ] **T2.1 实现 SQLite3 存储层（`storage`）**
+- [x] **T2.1 实现 SQLite3 存储层（`storage`）**
   - 自动建目录、建 `devices` 和 `telemetry` 表、开启 WAL 模式，实现设备状态 upsert、遥测插入、历史记录查询。
   - 验收：写入测试数据 → 退出重启进程 → 查询历史记录仍在（防假数据）。
 
