@@ -29,6 +29,14 @@ typedef struct {
     uint64_t dropped_msgs;
 } gateway_stats_t;
 
+typedef enum {
+    GW_CMD_OK = 0,
+    GW_CMD_ERR_PARAM,
+    GW_CMD_ERR_OFFLINE,
+    GW_CMD_ERR_TIMEOUT,
+    GW_CMD_ERR_DEVICE
+} gateway_cmd_result_t;
+
 gateway_t *gateway_start(const gateway_config_t *cfg);
 void gateway_stop(gateway_t *gw);
 
@@ -41,6 +49,19 @@ int gateway_query_history(gateway_t *gw,
 
 bool gateway_send_set_interval(gateway_t *gw, uint16_t dev_id, uint32_t interval_ms);
 bool gateway_send_ctrl_gpio(gateway_t *gw, uint16_t dev_id, uint8_t target, uint8_t action);
+
+gateway_cmd_result_t gateway_set_interval_sync(gateway_t *gw,
+                                               uint16_t dev_id,
+                                               uint32_t interval_ms,
+                                               uint32_t timeout_ms,
+                                               uint8_t *device_status);
+
+gateway_cmd_result_t gateway_ctrl_gpio_sync(gateway_t *gw,
+                                            uint16_t dev_id,
+                                            uint8_t target,
+                                            uint8_t action,
+                                            uint32_t timeout_ms,
+                                            uint8_t *device_status);
 
 #ifdef __cplusplus
 }

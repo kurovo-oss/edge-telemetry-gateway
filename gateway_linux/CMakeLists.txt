@@ -6,6 +6,7 @@ add_library(edgelink_gateway_core STATIC
     src/msg_queue.c
     src/transport.c
     src/gateway.c
+    src/cli.c
 )
 
 target_include_directories(edgelink_gateway_core PUBLIC

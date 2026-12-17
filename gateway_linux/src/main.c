@@ -1,11 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include "cli.h"
 #include "edgelink_version.h"
 #include "gateway.h"
 
@@ -17,12 +19,13 @@ static void on_signal(int signo) {
 }
 
 static void print_usage(const char *prog) {
-    printf("Usage: %s [--port <tcp_port>] [--db <sqlite_path>]\n", prog);
+    printf("Usage: %s [--port <tcp_port>] [--db <sqlite_path>] [--no-cli]\n", prog);
 }
 
 int main(int argc, char **argv) {
     uint16_t tcp_port = 9000U;
     const char *db_path = "./data/edgelink.db";
+    bool no_cli = false;
 
     for (int i = 1; i < argc; ++i) {
         if ((strcmp(argv[i], "--port") == 0) && (i + 1 < argc)) {
@@ -34,6 +37,8 @@ int main(int argc, char **argv) {
             tcp_port = (uint16_t)val;
         } else if ((strcmp(argv[i], "--db") == 0) && (i + 1 < argc)) {
             db_path = argv[++i];
+        } else if (strcmp(argv[i], "--no-cli") == 0) {
+            no_cli = true;
         } else if ((strcmp(argv[i], "-h") == 0) || (strcmp(argv[i], "--help") == 0)) {
             print_usage(argv[0]);
             return 0;
@@ -47,6 +52,7 @@ int main(int argc, char **argv) {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_signal;
+    sa.sa_flags = 0; /* Do not set SA_RESTART so fgets() wakes immediately on SIGINT */
     (void)sigaction(SIGINT, &sa, NULL);
     (void)sigaction(SIGTERM, &sa, NULL);
 
@@ -67,12 +73,17 @@ int main(int argc, char **argv) {
 
     printf("EdgeLink Linux Gateway v%s started (TCP port=%u, db=%s)\n",
            EDGELINK_VERSION_STR, (unsigned int)tcp_port, db_path);
-    printf("Press Ctrl+C to stop...\n");
     fflush(stdout);
 
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = 100000000L}; /* 100ms */
-    while (!g_stop) {
-        (void)nanosleep(&ts, NULL);
+    if (no_cli) {
+        printf("Running in headless mode (--no-cli). Press Ctrl+C to stop...\n");
+        fflush(stdout);
+        struct timespec ts = {.tv_sec = 0, .tv_nsec = 100000000L};
+        while (!g_stop) {
+            (void)nanosleep(&ts, NULL);
+        }
+    } else {
+        cli_run(gw, stdin, stdout, &g_stop);
     }
 
     gateway_stats_t stats;

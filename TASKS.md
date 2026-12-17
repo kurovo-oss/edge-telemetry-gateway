@@ -40,7 +40,7 @@
   - `io_thread` 用 `epoll` 接收模拟设备连接并解析协议帧；`worker_thread` 消费入库。
   - 验收：运行 `mock_device` 连入网关，实时在数据库看到心跳与遥测记录，断开连接无报错泄漏。
 
-- [ ] **T2.3 实现交互式 CLI 控制台与双向控制闭环**
+- [x] **T2.3 实现交互式 CLI 控制台与双向控制闭环**
   - 支持命令：`help`、`list`、`history <dev_id> [n]`、`led <dev_id> <0|1|2>`、`set-interval <dev_id> <ms>`、`stats`、`quit`。
   - 验收：CLI 下发控制指令，`mock_device` 收到后回复 ACK，非法参数/空输入/离线设备给出友好中文提示且不崩溃。
 

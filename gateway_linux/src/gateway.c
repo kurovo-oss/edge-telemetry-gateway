@@ -1,10 +1,14 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "gateway.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "msg_queue.h"
 #include "proto.h"
@@ -28,6 +32,14 @@ struct gateway_ctx {
     gateway_stats_t stats;
     uint8_t tx_seq;
     dev_cache_entry_t cache[GATEWAY_MAX_CACHED_DEVS];
+
+    pthread_mutex_t ack_lock;
+    pthread_cond_t ack_cond;
+    bool ack_waiting;
+    uint16_t ack_wait_dev_id;
+    uint8_t ack_wait_seq;
+    bool ack_received;
+    uint8_t ack_status;
 };
 
 static dev_cache_entry_t *find_or_create_dev_locked(gateway_t *gw, uint16_t dev_id) {
@@ -124,11 +136,15 @@ static void handle_frame_msg(gateway_t *gw, const gateway_msg_t *msg) {
                 (void)storage_upsert_device(gw->storage, &dev_snapshot);
             }
             if (ok) {
-                printf("[gateway] ACK dev=%u orig_seq=%u orig_cmd=0x%02X status=%u\n",
-                       (unsigned int)f->dev_id,
-                       (unsigned int)ack.orig_seq,
-                       (unsigned int)ack.orig_cmd,
-                       (unsigned int)ack.status);
+                pthread_mutex_lock(&gw->ack_lock);
+                if (gw->ack_waiting &&
+                    (f->dev_id == gw->ack_wait_dev_id) &&
+                    (ack.orig_seq == gw->ack_wait_seq)) {
+                    gw->ack_received = true;
+                    gw->ack_status = ack.status;
+                    pthread_cond_signal(&gw->ack_cond);
+                }
+                pthread_mutex_unlock(&gw->ack_lock);
             }
             break;
         }
@@ -150,6 +166,7 @@ static void handle_disconnect_msg(gateway_t *gw, const gateway_msg_t *msg) {
     (void)storage_set_device_online(gw->storage, msg->dev_id, false);
     printf("[gateway] device %u disconnected (%s)\n",
            (unsigned int)msg->dev_id, msg->transport);
+    fflush(stdout);
 }
 
 static void *worker_thread_entry(void *arg) {
@@ -182,28 +199,30 @@ gateway_t *gateway_start(const gateway_config_t *cfg) {
         free(gw);
         return NULL;
     }
-
-    gw->storage = storage_open(cfg->db_path);
-    if (gw->storage == NULL) {
+    if (pthread_mutex_init(&gw->ack_lock, NULL) != 0) {
         pthread_mutex_destroy(&gw->state_lock);
         free(gw);
         return NULL;
+    }
+    if (pthread_cond_init(&gw->ack_cond, NULL) != 0) {
+        pthread_mutex_destroy(&gw->ack_lock);
+        pthread_mutex_destroy(&gw->state_lock);
+        free(gw);
+        return NULL;
+    }
+
+    gw->storage = storage_open(cfg->db_path);
+    if (gw->storage == NULL) {
+        goto fail_storage;
     }
 
     size_t qcap = (cfg->queue_capacity > 0U) ? cfg->queue_capacity : GATEWAY_DEFAULT_QUEUE;
     if (!msg_queue_init(&gw->queue, qcap)) {
-        storage_close(gw->storage);
-        pthread_mutex_destroy(&gw->state_lock);
-        free(gw);
-        return NULL;
+        goto fail_queue;
     }
 
     if (pthread_create(&gw->worker_tid, NULL, worker_thread_entry, gw) != 0) {
-        msg_queue_destroy(&gw->queue);
-        storage_close(gw->storage);
-        pthread_mutex_destroy(&gw->state_lock);
-        free(gw);
-        return NULL;
+        goto fail_worker;
     }
 
     transport_config_t tcfg = {
@@ -213,16 +232,24 @@ gateway_t *gateway_start(const gateway_config_t *cfg) {
     };
     gw->transport = transport_start(&tcfg, &gw->queue);
     if (gw->transport == NULL) {
-        msg_queue_close(&gw->queue);
-        (void)pthread_join(gw->worker_tid, NULL);
-        msg_queue_destroy(&gw->queue);
-        storage_close(gw->storage);
-        pthread_mutex_destroy(&gw->state_lock);
-        free(gw);
-        return NULL;
+        goto fail_transport;
     }
 
     return gw;
+
+fail_transport:
+    msg_queue_close(&gw->queue);
+    (void)pthread_join(gw->worker_tid, NULL);
+fail_worker:
+    msg_queue_destroy(&gw->queue);
+fail_queue:
+    storage_close(gw->storage);
+fail_storage:
+    pthread_cond_destroy(&gw->ack_cond);
+    pthread_mutex_destroy(&gw->ack_lock);
+    pthread_mutex_destroy(&gw->state_lock);
+    free(gw);
+    return NULL;
 }
 
 void gateway_stop(gateway_t *gw) {
@@ -230,19 +257,18 @@ void gateway_stop(gateway_t *gw) {
         return;
     }
 
-    /* 1. Stop transport I/O first so no new messages are produced. */
     transport_stop(gw->transport);
     gw->transport = NULL;
 
-    /* 2. Close queue, drain remaining messages, and join worker thread. */
     msg_queue_close(&gw->queue);
     (void)pthread_join(gw->worker_tid, NULL);
     msg_queue_destroy(&gw->queue);
 
-    /* 3. Close SQLite cleanly. */
     storage_close(gw->storage);
     gw->storage = NULL;
 
+    pthread_cond_destroy(&gw->ack_cond);
+    pthread_mutex_destroy(&gw->ack_lock);
     pthread_mutex_destroy(&gw->state_lock);
     free(gw);
 }
@@ -275,9 +301,81 @@ int gateway_query_history(gateway_t *gw,
     return storage_query_telemetry(gw->storage, dev_id, out, max_count);
 }
 
+static gateway_cmd_result_t send_frame_and_wait_ack(gateway_t *gw,
+                                                    const proto_frame_t *tx,
+                                                    uint32_t timeout_ms,
+                                                    uint8_t *device_status) {
+    uint8_t wire[PROTO_MAX_FRAME_LEN];
+    size_t n = proto_encode_frame(tx, wire, sizeof(wire));
+    if (n == 0U) {
+        return GW_CMD_ERR_PARAM;
+    }
+
+    /* Arm ACK waiter BEFORE sending to prevent loopback lost-wakeup races. */
+    pthread_mutex_lock(&gw->ack_lock);
+    gw->ack_waiting = true;
+    gw->ack_wait_dev_id = tx->dev_id;
+    gw->ack_wait_seq = tx->seq;
+    gw->ack_received = false;
+    gw->ack_status = 0U;
+    pthread_mutex_unlock(&gw->ack_lock);
+
+    if (!transport_send_to_device(gw->transport, tx->dev_id, wire, n)) {
+        pthread_mutex_lock(&gw->ack_lock);
+        gw->ack_waiting = false;
+        pthread_mutex_unlock(&gw->ack_lock);
+        return GW_CMD_ERR_OFFLINE;
+    }
+
+    if (timeout_ms == 0U) {
+        pthread_mutex_lock(&gw->ack_lock);
+        gw->ack_waiting = false;
+        pthread_mutex_unlock(&gw->ack_lock);
+        return GW_CMD_OK;
+    }
+
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_REALTIME, &deadline);
+    uint64_t nsec_total = (uint64_t)deadline.tv_nsec + ((uint64_t)(timeout_ms % 1000U) * 1000000ULL);
+    deadline.tv_sec += (time_t)(timeout_ms / 1000U) + (time_t)(nsec_total / 1000000000ULL);
+    deadline.tv_nsec = (long)(nsec_total % 1000000000ULL);
+
+    pthread_mutex_lock(&gw->ack_lock);
+    while (!gw->ack_received) {
+        int rc = pthread_cond_timedwait(&gw->ack_cond, &gw->ack_lock, &deadline);
+        if (rc == ETIMEDOUT) {
+            break;
+        }
+    }
+    bool received = gw->ack_received;
+    uint8_t status = gw->ack_status;
+    gw->ack_waiting = false;
+    pthread_mutex_unlock(&gw->ack_lock);
+
+    if (!received) {
+        return GW_CMD_ERR_TIMEOUT;
+    }
+    if (device_status != NULL) {
+        *device_status = status;
+    }
+    return (status == PROTO_STATUS_OK) ? GW_CMD_OK : GW_CMD_ERR_DEVICE;
+}
+
 bool gateway_send_set_interval(gateway_t *gw, uint16_t dev_id, uint32_t interval_ms) {
+    return gateway_set_interval_sync(gw, dev_id, interval_ms, 0U, NULL) == GW_CMD_OK;
+}
+
+bool gateway_send_ctrl_gpio(gateway_t *gw, uint16_t dev_id, uint8_t target, uint8_t action) {
+    return gateway_ctrl_gpio_sync(gw, dev_id, target, action, 0U, NULL) == GW_CMD_OK;
+}
+
+gateway_cmd_result_t gateway_set_interval_sync(gateway_t *gw,
+                                               uint16_t dev_id,
+                                               uint32_t interval_ms,
+                                               uint32_t timeout_ms,
+                                               uint8_t *device_status) {
     if ((gw == NULL) || (interval_ms < PROTO_INTERVAL_MIN_MS) || (interval_ms > PROTO_INTERVAL_MAX_MS)) {
-        return false;
+        return GW_CMD_ERR_PARAM;
     }
 
     proto_frame_t tx;
@@ -292,17 +390,33 @@ bool gateway_send_set_interval(gateway_t *gw, uint16_t dev_id, uint32_t interval
     proto_set_interval_t body = {.interval_ms = interval_ms};
     tx.len = (uint16_t)proto_encode_set_interval(&body, tx.payload, sizeof(tx.payload));
 
-    uint8_t wire[PROTO_MAX_FRAME_LEN];
-    size_t n = proto_encode_frame(&tx, wire, sizeof(wire));
-    if (n == 0U) {
-        return false;
+    gateway_cmd_result_t res = send_frame_and_wait_ack(gw, &tx, timeout_ms, device_status);
+    if (res == GW_CMD_OK) {
+        pthread_mutex_lock(&gw->state_lock);
+        dev_cache_entry_t *entry = find_or_create_dev_locked(gw, dev_id);
+        storage_device_t snap;
+        bool has_snap = false;
+        if (entry != NULL) {
+            entry->info.sample_interval_ms = interval_ms;
+            snap = entry->info;
+            has_snap = true;
+        }
+        pthread_mutex_unlock(&gw->state_lock);
+        if (has_snap) {
+            (void)storage_upsert_device(gw->storage, &snap);
+        }
     }
-    return transport_send_to_device(gw->transport, dev_id, wire, n);
+    return res;
 }
 
-bool gateway_send_ctrl_gpio(gateway_t *gw, uint16_t dev_id, uint8_t target, uint8_t action) {
+gateway_cmd_result_t gateway_ctrl_gpio_sync(gateway_t *gw,
+                                            uint16_t dev_id,
+                                            uint8_t target,
+                                            uint8_t action,
+                                            uint32_t timeout_ms,
+                                            uint8_t *device_status) {
     if ((gw == NULL) || (target > PROTO_GPIO_BEEP) || (action > PROTO_GPIO_TOGGLE)) {
-        return false;
+        return GW_CMD_ERR_PARAM;
     }
 
     proto_frame_t tx;
@@ -317,10 +431,5 @@ bool gateway_send_ctrl_gpio(gateway_t *gw, uint16_t dev_id, uint8_t target, uint
     proto_ctrl_gpio_t body = {.target = target, .action = action};
     tx.len = (uint16_t)proto_encode_ctrl_gpio(&body, tx.payload, sizeof(tx.payload));
 
-    uint8_t wire[PROTO_MAX_FRAME_LEN];
-    size_t n = proto_encode_frame(&tx, wire, sizeof(wire));
-    if (n == 0U) {
-        return false;
-    }
-    return transport_send_to_device(gw->transport, dev_id, wire, n);
+    return send_frame_and_wait_ack(gw, &tx, timeout_ms, device_status);
 }

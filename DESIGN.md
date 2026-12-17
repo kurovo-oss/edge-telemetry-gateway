@@ -147,7 +147,8 @@ edge-telemetry-gateway/
 │   │   ├── msg_queue.h          # 线程安全生产者-消费者队列
 │   │   ├── storage.h            # SQLite3 封装
 │   │   ├── transport.h          # 串口 / TCP 统一 I/O 管理（epoll）
-│   │   └── gateway.h            # 网关核心调度与 CLI 接口
+│   │   ├── gateway.h            # 网关核心调度与同步控制接口
+│   │   └── cli.h                # 交互式命令行控制台
 │   └── src/
 │       ├── msg_queue.c
 │       ├── storage.c
