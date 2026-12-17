@@ -1,0 +1,42 @@
+# Build outputs (Linux / CMake)
+build/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.out
+
+# Local runtime data & SQLite databases
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & secrets
+.env
+.env.*
+
+# Keil MDK (STM32) temporary & generated artifacts
+firmware_stm32/**/Objects/
+firmware_stm32/**/Listings/
+firmware_stm32/**/DebugConfig/
+*.uvguix.*
+*.axf
+*.hex
+*.bin
+*.map
+*.crf
+*.d
+*.dep
+*.lnp
+*.lst
+*.scvd
+*.build_log.htm
+
+# Editors & OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
