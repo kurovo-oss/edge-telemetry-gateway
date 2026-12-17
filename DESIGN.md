@@ -142,7 +142,8 @@ edge-telemetry-gateway/
 │   └── test_stm32_app.c
 ├── tools/                       # 纯 C 虚拟模拟终端（支持多节点 TCP 联调/压测）
 │   ├── CMakeLists.txt
-│   └── mock_device.c
+│   ├── mock_device.c
+│   └── stress_test.sh           # 一键 6 组单测 + 50 并发节点 ASan/LSan 压测脚本
 ├── gateway_linux/               # Linux 纯 C 边缘网关（CMake）
 │   ├── CMakeLists.txt
 │   ├── include/

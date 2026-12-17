@@ -353,7 +353,8 @@ static void *io_thread_entry(void *arg) {
 
             if (fd == tr->wakeup_fd) {
                 uint64_t val = 0U;
-                (void)read(tr->wakeup_fd, &val, sizeof(val));
+                ssize_t r = read(tr->wakeup_fd, &val, sizeof(val));
+                (void)r;
                 continue;
             }
 
@@ -479,7 +480,8 @@ void transport_stop(transport_t *tr) {
 
     if (tr->wakeup_fd >= 0) {
         uint64_t one = 1U;
-        (void)write(tr->wakeup_fd, &one, sizeof(one));
+        ssize_t w = write(tr->wakeup_fd, &one, sizeof(one));
+        (void)w;
     }
 
     (void)pthread_join(tr->io_tid, NULL);
