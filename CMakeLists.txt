@@ -22,11 +22,17 @@ if(ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # Cross-platform pure-C common library (shared by STM32 & Linux)
-add_library(edgelink_common INTERFACE)
-target_include_directories(edgelink_common INTERFACE
+add_library(edgelink_common STATIC
+    common/src/ring_buffer.c
+)
+target_include_directories(edgelink_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/common/include
+)
+target_link_libraries(edgelink_common PRIVATE
+    edgelink_warnings
 )
 
 enable_testing()
 
 add_subdirectory(gateway_linux)
+add_subdirectory(tests)
